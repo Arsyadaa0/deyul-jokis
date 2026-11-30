@@ -31,7 +31,8 @@ app.use(
 );
 app.use(express.json());
 
-const activeTokens = new Set();
+const TOKEN_SECRET = process.env.SESSION_SECRET || ADMIN_PASSWORD;
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 let adminWaNumber = '085810542005';
 
 let orders = [
@@ -82,11 +83,47 @@ let orders = [
   },
 ];
 
+function signAdminToken() {
+  const payload = Buffer.from(
+    JSON.stringify({ role: 'admin', exp: Date.now() + TOKEN_TTL_MS })
+  ).toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', TOKEN_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function verifyAdminToken(token) {
+  if (typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+
+  const [payload, signature] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', TOKEN_SECRET)
+    .update(payload)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(signature);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return false;
+  }
+
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return data.role === 'admin' && typeof data.exp === 'number' && Date.now() < data.exp;
+  } catch {
+    return false;
+  }
+}
+
 function requireAdminAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
-  if (!token || !activeTokens.has(token)) {
+  if (!verifyAdminToken(token)) {
     return res.status(401).json({ ok: false, message: 'Akses ditolak. Silakan login admin.' });
   }
   next();
@@ -113,15 +150,12 @@ app.post('/api/admin/login', (req, res) => {
     return res.status(401).json({ ok: false, message: 'Password salah.' });
   }
 
-  const token = crypto.randomBytes(32).toString('hex');
-  activeTokens.add(token);
+  const token = signAdminToken();
 
   return res.json({ ok: true, token });
 });
 
 app.post('/api/admin/logout', requireAdminAuth, (req, res) => {
-  const token = req.headers.authorization.slice(7).trim();
-  activeTokens.delete(token);
   return res.json({ ok: true });
 });
 
