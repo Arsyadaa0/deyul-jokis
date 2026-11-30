@@ -32,7 +32,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 const TOKEN_STORAGE_KEY = 'deyuljoks_admin_token_v1';
 
 // Pricing Data according to specification
@@ -187,6 +187,8 @@ export default function App() {
   const [adminNewMatches, setAdminNewMatches] = useState(5);
   const [adminNewCategory, setAdminNewCategory] = useState('WARRIOR_EPIC');
 
+  const isJokiMode = serviceType === 'Joki Akun';
+
   const fetchPublicData = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE_URL}/api/public-data`);
@@ -244,11 +246,12 @@ export default function App() {
     };
   }, [adminToken]);
 
-  // Active Category & Hero Difficulty Calculation
+  // Active Category & Hero Difficulty Calculation (Request Hero hanya aktif saat Joki Akun)
   const currentCategory = RANK_CATEGORIES[selectedCategoryKey];
-  const currentHeroDifficulty = HERO_DIFFICULTY_RATES[heroDifficultyKey];
+  const activeHeroDifficultyKey = isJokiMode ? heroDifficultyKey : 'NONE';
+  const currentHeroDifficulty = HERO_DIFFICULTY_RATES[activeHeroDifficultyKey];
   const basePricePerMatch = currentCategory.price;
-  const heroSurchargePerMatch = currentHeroDifficulty.surcharge;
+  const heroSurchargePerMatch = isJokiMode ? currentHeroDifficulty.surcharge : 0;
   const effectivePricePerMatch = basePricePerMatch + heroSurchargePerMatch;
   const rawSubtotal = effectivePricePerMatch * matchCount;
   const discountAmount = (rawSubtotal * discountPercent) / 100;
@@ -394,7 +397,7 @@ export default function App() {
       return;
     }
 
-    if (heroDifficultyKey !== 'NONE' && !requestHero.trim()) {
+    if (isJokiMode && heroDifficultyKey !== 'NONE' && !requestHero.trim()) {
       setFormFeedback({ type: 'error', text: 'Silakan pilih atau ketik nama hero yang ingin di-request sesuai tingkat kesulitan.' });
       return;
     }
@@ -404,10 +407,11 @@ export default function App() {
     const computedDiscount = (computedRawSubtotal * discountPercent) / 100;
     const computedFinalTotal = Math.max(0, Math.round(computedRawSubtotal - computedDiscount));
 
-    const heroSummaryText =
-      heroDifficultyKey === 'NONE'
-        ? 'Bebas Hero / Bebas Role'
-        : `${requestHero.trim()} (${currentHeroDifficulty.difficultyText} +Rp ${heroSurchargePerMatch.toLocaleString('id-ID')}/game)`;
+    const heroSummaryText = !isJokiMode
+      ? '-'
+      : heroDifficultyKey === 'NONE'
+      ? 'Bebas Hero / Bebas Role'
+      : `${requestHero.trim()} (${currentHeroDifficulty.difficultyText} +Rp ${heroSurchargePerMatch.toLocaleString('id-ID')}/game)`;
 
     const fallbackOrderId = `DY-${Math.floor(700 + Math.random() * 300)}`;
     const maskedPhone =
@@ -423,9 +427,9 @@ export default function App() {
       total: computedFinalTotal,
       phone: maskedPhone,
       loginVia,
-      heroDifficulty: heroDifficultyKey,
+      heroDifficulty: activeHeroDifficultyKey,
       requestedHero: heroSummaryText,
-      role: serviceType === 'Mabar (Main Bareng)' ? mabarRole : 'Fleksibel',
+      role: !isJokiMode ? mabarRole : 'Fleksibel',
     };
 
     let createdOrderId = fallbackOrderId;
@@ -455,7 +459,13 @@ export default function App() {
     });
 
     const targetWa = normalizeWaNumber(whatsappAdminNumber) || '6285810542005';
-    const roleLine = serviceType === 'Mabar (Main Bareng)' ? `• Role Mabar: ${mabarRole}\n` : '';
+    const roleLine = !isJokiMode ? `• Role Mabar: ${mabarRole}\n` : '';
+    const heroLines = isJokiMode
+      ? `⚔️ *Kesulitan Hero:* ${currentHeroDifficulty.difficultyText} (+Rp ${heroSurchargePerMatch.toLocaleString('id-ID')}/game)\n` +
+        `💵 *Tarif Efektif:* Rp ${effectivePricePerMatch.toLocaleString('id-ID')} / game\n`
+      : '';
+    const heroWaLine = isJokiMode ? `• Request Hero: ${heroSummaryText}\n` : '';
+
     const waText =
       `*ORDER BARU - DEYULJOKS MLBB* 🎮🔥\n` +
       `---------------------------------------------\n` +
@@ -464,15 +474,14 @@ export default function App() {
       `🏆 *Tier Rank:* ${currentCategory.name} (${selectedSubRank})\n` +
       `🎯 *Jumlah Match:* ${safeMatches} Match\n` +
       `💰 *Tarif Dasar:* Rp ${basePricePerMatch.toLocaleString('id-ID')} / game\n` +
-      `⚔️ *Kesulitan Hero:* ${currentHeroDifficulty.difficultyText} (+Rp ${heroSurchargePerMatch.toLocaleString('id-ID')}/game)\n` +
-      `💵 *Tarif Efektif:* Rp ${effectivePricePerMatch.toLocaleString('id-ID')} / game\n` +
+      `${heroLines}` +
       `${discountPercent > 0 ? `🎟️ *Voucher:* ${discountPercent}% OFF (-Rp ${Math.round(computedDiscount).toLocaleString('id-ID')})\n` : ''}` +
       `💸 *TOTAL BAYAR:* Rp ${computedFinalTotal.toLocaleString('id-ID')}\n\n` +
       `👤 *DATA AKUN PLAYER:*\n` +
       `• User ID (Server): ${cleanUserId} (${cleanZoneId})\n` +
       `• Login Via: ${loginVia}\n` +
       `${roleLine}` +
-      `• Request Hero: ${heroSummaryText}\n` +
+      `${heroWaLine}` +
       `• No. WA Pemesan: ${normalizedWa}\n\n` +
       `Halo Admin DEYULJOKS, tolong konfirmasi orderan saya ya! Terima kasih 🙏`;
 
@@ -1166,14 +1175,14 @@ export default function App() {
                         type="button"
                         onClick={() => setServiceType('Joki Akun')}
                         className={`p-3.5 sm:p-4 rounded-2xl border text-left transition-all flex items-center space-x-3 ${
-                          serviceType === 'Joki Akun'
+                          isJokiMode
                             ? 'bg-purple-500/20 border-purple-500 text-white ring-1 ring-purple-500 shadow-lg shadow-purple-500/10'
                             : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
                         }`}
                       >
                         <div
                           className={`p-2 rounded-xl ${
-                            serviceType === 'Joki Akun' ? 'bg-purple-500 text-slate-950' : 'bg-slate-800 text-slate-400'
+                            isJokiMode ? 'bg-purple-500 text-slate-950' : 'bg-slate-800 text-slate-400'
                           }`}
                         >
                           <Gamepad2 className="w-5 h-5" />
@@ -1186,16 +1195,20 @@ export default function App() {
 
                       <button
                         type="button"
-                        onClick={() => setServiceType('Mabar (Main Bareng)')}
+                        onClick={() => {
+                          setServiceType('Mabar (Main Bareng)');
+                          setHeroDifficultyKey('NONE');
+                          setRequestHero('');
+                        }}
                         className={`p-3.5 sm:p-4 rounded-2xl border text-left transition-all flex items-center space-x-3 ${
-                          serviceType === 'Mabar (Main Bareng)'
+                          !isJokiMode
                             ? 'bg-cyan-500/20 border-cyan-500 text-white ring-1 ring-cyan-500 shadow-lg shadow-cyan-500/10'
                             : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
                         }`}
                       >
                         <div
                           className={`p-2 rounded-xl ${
-                            serviceType === 'Mabar (Main Bareng)'
+                            !isJokiMode
                               ? 'bg-cyan-500 text-slate-950'
                               : 'bg-slate-800 text-slate-400'
                           }`}
@@ -1209,7 +1222,7 @@ export default function App() {
                       </button>
                     </div>
 
-                    {serviceType === 'Mabar (Main Bareng)' && (
+                    {!isJokiMode && (
                       <div className="mt-3 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
                         <span className="text-[11px] text-slate-400 block mb-2 font-medium">Pilih Role Utama Mabar:</span>
                         <div className="flex flex-wrap gap-2">
@@ -1290,111 +1303,113 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Step 3: Request Hero & Tingkat Kesulitan MLBB */}
-                  <div>
-                    <label className="block text-xs font-bold text-purple-400 uppercase tracking-wider mb-3 flex items-center space-x-1.5">
-                      <span className="w-5 h-5 rounded-full bg-purple-500 text-slate-950 font-black text-xs flex items-center justify-center">
-                        3
-                      </span>
-                      <span className="flex items-center space-x-1">
-                        <span>Request Hero & Kesulitan MLBB</span>
-                        <Swords className="w-3.5 h-3.5 text-amber-400" />
-                      </span>
-                    </label>
+                  {/* Step 3: Request Hero & Tingkat Kesulitan MLBB (Khusus Joki Akun) */}
+                  {isJokiMode && (
+                    <div>
+                      <label className="block text-xs font-bold text-purple-400 uppercase tracking-wider mb-3 flex items-center space-x-1.5">
+                        <span className="w-5 h-5 rounded-full bg-purple-500 text-slate-950 font-black text-xs flex items-center justify-center">
+                          3
+                        </span>
+                        <span className="flex items-center space-x-1">
+                          <span>Request Hero & Kesulitan MLBB</span>
+                          <Swords className="w-3.5 h-3.5 text-amber-400" />
+                        </span>
+                      </label>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                      {Object.keys(HERO_DIFFICULTY_RATES).map((diffKey) => {
-                        const diff = HERO_DIFFICULTY_RATES[diffKey];
-                        const active = heroDifficultyKey === diffKey;
-                        return (
-                          <button
-                            key={diffKey}
-                            type="button"
-                            onClick={() => {
-                              setHeroDifficultyKey(diffKey);
-                              if (diffKey === 'NONE') {
-                                setRequestHero('');
-                              } else if (diff.heroes.length > 0 && !diff.heroes.includes(requestHero)) {
-                                setRequestHero(diff.heroes[0]);
-                              }
-                            }}
-                            className={`p-2.5 rounded-2xl border text-left transition-all ${
-                              active
-                                ? 'bg-amber-500/20 border-amber-400 ring-1 ring-amber-400 text-white'
-                                : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
-                            }`}
-                          >
-                            <p className="font-bold text-xs text-slate-100">{diff.label}</p>
-                            <p className="text-[11px] font-extrabold text-amber-300 mt-0.5">
-                              {diff.surcharge === 0 ? 'Gratis' : `+Rp ${diff.surcharge.toLocaleString('id-ID')}`}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {heroDifficultyKey !== 'NONE' && (
-                      <div className="mt-3 bg-slate-950/60 p-3.5 rounded-2xl border border-slate-800 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                          <span>
-                            Tarif tambahan request hero:{' '}
-                            <strong className="text-amber-300">
-                              +Rp {heroSurchargePerMatch.toLocaleString('id-ID')} / game
-                            </strong>
-                          </span>
-                          <span>
-                            Tarif per match saat ini:{' '}
-                            <strong className="text-emerald-400">
-                              Rp {effectivePricePerMatch.toLocaleString('id-ID')} / game
-                            </strong>
-                          </span>
-                        </div>
-
-                        {currentHeroDifficulty.heroes.length > 0 && (
-                          <div>
-                            <span className="text-[11px] text-slate-400 block mb-2 font-medium">
-                              Contoh Hero ({currentHeroDifficulty.label}):
-                            </span>
-                            <div className="flex flex-wrap gap-1.5">
-                              {currentHeroDifficulty.heroes.map((heroName) => (
-                                <button
-                                  key={heroName}
-                                  type="button"
-                                  onClick={() => setRequestHero(heroName)}
-                                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-                                    requestHero === heroName
-                                      ? 'bg-amber-400 text-slate-950'
-                                      : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-amber-500/50'
-                                  }`}
-                                >
-                                  {heroName}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">
-                            Nama Hero / Catatan Request *
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="Ketik atau pilih nama hero (Contoh: Fanny, Ling, Kagura)"
-                            value={requestHero}
-                            onChange={(e) => setRequestHero(e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400"
-                          />
-                        </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {Object.keys(HERO_DIFFICULTY_RATES).map((diffKey) => {
+                          const diff = HERO_DIFFICULTY_RATES[diffKey];
+                          const active = heroDifficultyKey === diffKey;
+                          return (
+                            <button
+                              key={diffKey}
+                              type="button"
+                              onClick={() => {
+                                setHeroDifficultyKey(diffKey);
+                                if (diffKey === 'NONE') {
+                                  setRequestHero('');
+                                } else if (diff.heroes.length > 0 && !diff.heroes.includes(requestHero)) {
+                                  setRequestHero(diff.heroes[0]);
+                                }
+                              }}
+                              className={`p-2.5 rounded-2xl border text-left transition-all ${
+                                active
+                                  ? 'bg-amber-500/20 border-amber-400 ring-1 ring-amber-400 text-white'
+                                  : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
+                              }`}
+                            >
+                              <p className="font-bold text-xs text-slate-100">{diff.label}</p>
+                              <p className="text-[11px] font-extrabold text-amber-300 mt-0.5">
+                                {diff.surcharge === 0 ? 'Gratis' : `+Rp ${diff.surcharge.toLocaleString('id-ID')}`}
+                              </p>
+                            </button>
+                          );
+                        })}
                       </div>
-                    )}
-                  </div>
+
+                      {heroDifficultyKey !== 'NONE' && (
+                        <div className="mt-3 bg-slate-950/60 p-3.5 rounded-2xl border border-slate-800 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                            <span>
+                              Tarif tambahan request hero:{' '}
+                              <strong className="text-amber-300">
+                                +Rp {heroSurchargePerMatch.toLocaleString('id-ID')} / game
+                              </strong>
+                            </span>
+                            <span>
+                              Tarif per match saat ini:{' '}
+                              <strong className="text-emerald-400">
+                                Rp {effectivePricePerMatch.toLocaleString('id-ID')} / game
+                              </strong>
+                            </span>
+                          </div>
+
+                          {currentHeroDifficulty.heroes.length > 0 && (
+                            <div>
+                              <span className="text-[11px] text-slate-400 block mb-2 font-medium">
+                                Contoh Hero ({currentHeroDifficulty.label}):
+                              </span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {currentHeroDifficulty.heroes.map((heroName) => (
+                                  <button
+                                    key={heroName}
+                                    type="button"
+                                    onClick={() => setRequestHero(heroName)}
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                                      requestHero === heroName
+                                        ? 'bg-amber-400 text-slate-950'
+                                        : 'bg-slate-900 text-slate-300 border border-slate-800 hover:border-amber-500/50'
+                                    }`}
+                                  >
+                                    {heroName}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="block text-xs text-slate-400 mb-1">
+                              Nama Hero / Catatan Request *
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Ketik atau pilih nama hero (Contoh: Fanny, Ling, Kagura)"
+                              value={requestHero}
+                              onChange={(e) => setRequestHero(e.target.value)}
+                              className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Step 4: Match Counter */}
                   <div>
                     <label className="block text-xs font-bold text-purple-400 uppercase tracking-wider mb-3 flex items-center space-x-1.5">
                       <span className="w-5 h-5 rounded-full bg-purple-500 text-slate-950 font-black text-xs flex items-center justify-center">
-                        4
+                        {isJokiMode ? 4 : 3}
                       </span>
                       <span>Jumlah Match / Game</span>
                     </label>
@@ -1451,7 +1466,7 @@ export default function App() {
                   <div className="space-y-4">
                     <label className="block text-xs font-bold text-purple-400 uppercase tracking-wider flex items-center space-x-1.5">
                       <span className="w-5 h-5 rounded-full bg-purple-500 text-slate-950 font-black text-xs flex items-center justify-center">
-                        5
+                        {isJokiMode ? 5 : 4}
                       </span>
                       <span>Data Akun & Kontak</span>
                     </label>
@@ -1589,7 +1604,7 @@ export default function App() {
                         </span>
                       </div>
 
-                      {serviceType === 'Mabar (Main Bareng)' && (
+                      {!isJokiMode && (
                         <div className="flex justify-between text-slate-300">
                           <span>Role Mabar:</span>
                           <span className="font-bold text-cyan-300">{mabarRole}</span>
@@ -1603,19 +1618,23 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="flex justify-between text-slate-300">
-                        <span>Kesulitan Hero:</span>
-                        <span className="font-semibold text-amber-300">
-                          {currentHeroDifficulty.label} (+Rp {heroSurchargePerMatch.toLocaleString('id-ID')}/game)
-                        </span>
-                      </div>
+                      {isJokiMode && (
+                        <>
+                          <div className="flex justify-between text-slate-300">
+                            <span>Kesulitan Hero:</span>
+                            <span className="font-semibold text-amber-300">
+                              {currentHeroDifficulty.label} (+Rp {heroSurchargePerMatch.toLocaleString('id-ID')}/game)
+                            </span>
+                          </div>
 
-                      <div className="flex justify-between text-slate-300">
-                        <span>Hero Request:</span>
-                        <span className="font-semibold text-white text-right max-w-[190px] truncate">
-                          {requestHero.trim() || (heroDifficultyKey === 'NONE' ? 'Bebas Hero' : '-')}
-                        </span>
-                      </div>
+                          <div className="flex justify-between text-slate-300">
+                            <span>Hero Request:</span>
+                            <span className="font-semibold text-white text-right max-w-[190px] truncate">
+                              {requestHero.trim() || (heroDifficultyKey === 'NONE' ? 'Bebas Hero' : '-')}
+                            </span>
+                          </div>
+                        </>
+                      )}
 
                       <div className="flex justify-between text-slate-300">
                         <span>Jumlah Match:</span>
@@ -1678,7 +1697,7 @@ export default function App() {
                 <div className="text-center max-w-xl mx-auto space-y-2">
                   <h2 className="text-3xl font-black text-white">DAFTAR TARIF DEYULJOKS MLBB</h2>
                   <p className="text-slate-400 text-sm">
-                    Harga transparan per match serta tarif request hero sesuai tingkat kesulitan di Mobile Legends: Bang Bang.
+                    Harga transparan per match serta tarif request hero (khusus Joki Akun) sesuai tingkat kesulitan di Mobile Legends: Bang Bang.
                   </p>
                 </div>
 
@@ -1713,7 +1732,7 @@ export default function App() {
                             </li>
                             <li className="flex items-center space-x-2">
                               <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-                              <span>Request Hero Sesuai Tingkat Kesulitan</span>
+                              <span>Request Hero Khusus Joki Akun</span>
                             </li>
                           </ul>
                         </div>
@@ -1738,7 +1757,7 @@ export default function App() {
                 <div className="bg-slate-900/80 border border-slate-800 rounded-3xl p-6 backdrop-blur-xl space-y-4">
                   <h3 className="text-xl font-black text-white flex items-center space-x-2">
                     <Swords className="w-5 h-5 text-amber-400" />
-                    <span>Tarif Tambahan Request Hero (Per Match)</span>
+                    <span>Tarif Tambahan Request Hero — Khusus Joki Akun (Per Match)</span>
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                     {Object.keys(HERO_DIFFICULTY_RATES).map((diffKey) => {

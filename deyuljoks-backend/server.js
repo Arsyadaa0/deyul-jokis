@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
@@ -233,6 +233,10 @@ app.put('/api/admin/wa', requireAdminAuth, (req, res) => {
   return res.json({ ok: true, adminWaNumber });
 });
 
-app.listen(PORT, () => {
-  console.log(`DEYULJOKS MLBB Backend berjalan di http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`DEYULJOKS MLBB Backend berjalan di http://localhost:${PORT}`);
+  });
+}
+
+export default app;
